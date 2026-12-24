@@ -1,1 +1,1 @@
-import {Router} from "express";import {authenticate} from "../../middleware/authenticate";import {overview} from "./dashboard.controller";const router=Router();router.use(authenticate);router.get("/overview",overview);export default router;
+import {Router} from "express";import {authenticate,allowPermissions} from "../../middleware/authenticate";import {overview} from "./dashboard.controller";const router=Router();router.use(authenticate);router.get("/overview",allowPermissions("dashboard:read"),overview);export default router;

@@ -1,3 +1,3 @@
 import {z} from "zod";
-export const createEmployeeSchema=z.object({name:z.string().min(2),email:z.string().email(),password:z.string().min(8),employeeCode:z.string().min(2),departmentId:z.string().optional(),jobTitle:z.string().optional(),role:z.string().default("DEVELOPER")});
-export const updateEmployeeSchema=z.object({jobTitle:z.string().optional(),employmentStatus:z.enum(["ACTIVE","ON_LEAVE","RESIGNED"]).optional(),departmentId:z.string().nullable().optional()});
+export const createEmployeeSchema=z.object({name:z.string().min(2).max(120),email:z.string().email().max(254),password:z.string().min(8).max(128),employeeCode:z.string().min(2).max(40),departmentId:z.string().min(1).optional(),jobTitle:z.string().max(120).optional(),role:z.enum(["CEO","ADMIN","HR_MANAGER","PROJECT_MANAGER","TEAM_LEAD","DEVELOPER","QA_ENGINEER","FINANCE_MANAGER"]).default("DEVELOPER")}).strict();
+export const updateEmployeeSchema=z.object({jobTitle:z.string().max(120).nullable().optional(),employmentStatus:z.enum(["ACTIVE","ON_LEAVE","RESIGNED"]).optional(),departmentId:z.string().min(1).nullable().optional()}).strict();

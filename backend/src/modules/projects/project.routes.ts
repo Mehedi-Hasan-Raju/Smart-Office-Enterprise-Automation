@@ -1,2 +1,2 @@
-import {Router} from "express";import {authenticate,allowRoles} from "../../middleware/authenticate";import * as c from "./project.controller";
-const router=Router();router.use(authenticate);router.get("/",c.list);router.post("/",allowRoles("CEO","ADMIN","PROJECT_MANAGER"),c.create);router.get("/:id",c.detail);router.patch("/:id",allowRoles("CEO","ADMIN","PROJECT_MANAGER"),c.update);export default router;
+import {Router} from "express";import {authenticate,allowPermissions} from "../../middleware/authenticate";import * as c from "./project.controller";
+const router=Router();router.use(authenticate);router.get("/",allowPermissions("projects:read"),c.list);router.post("/",allowPermissions("projects:write"),c.create);router.get("/:id",allowPermissions("projects:read"),c.detail);router.patch("/:id",allowPermissions("projects:write"),c.update);export default router;

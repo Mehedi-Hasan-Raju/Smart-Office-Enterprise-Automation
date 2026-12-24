@@ -15,10 +15,11 @@ SynapseOS is a modular software-firm management ERP MVP. The repository contains
 ### Backend
 - Express 5 + TypeScript API with Helmet, CORS, JSON limits and centralized error handling.
 - Prisma + PostgreSQL schema.
-- JWT authentication (`/auth/login`, `/auth/me`) and role middleware.
+- JWT authentication (`/auth/login`, `/auth/me`) with login rate limiting, live account/role checks and database-backed role permissions.
 - Employee, project, task, approval and dashboard overview endpoints.
-- Zod request validation, bcrypt password hashing, audit events for project creation and approval decisions.
-- Seed data for the eight company roles and six departments, plus a local admin account.
+- Zod request validation, bcrypt password hashing, scoped project/task reads, and audit events.
+- Backend-enforced task review/QA transitions and an approval history with approver-role and self-approval checks.
+- Seed data for the eight company roles, permission assignments, six departments, and a local admin account.
 
 ### AI Engine
 - FastAPI health endpoint and role-to-agent routing endpoint.
@@ -47,7 +48,7 @@ Copy-Item .env.example .env
 # Edit .env if your PostgreSQL username/password or port differs.
 npm install
 npx prisma generate
-npx prisma migrate dev --name init
+npx prisma migrate dev
 npm run db:seed
 npm run dev
 ```
@@ -98,7 +99,8 @@ Agent list: `http://localhost:8000/api/v1/agents`
 | GET | `/api/v1/projects/:id` | Project detail |
 | PATCH | `/api/v1/projects/:id` | Update project |
 | GET, POST | `/api/v1/tasks` | List/create tasks |
-| PATCH, DELETE | `/api/v1/tasks/:id` | Update/delete task |
+| PATCH, DELETE | `/api/v1/tasks/:id` | Update task details/delete an unstarted task |
+| POST | `/api/v1/tasks/:id/transitions` | Apply an authorized task lifecycle transition |
 | GET, POST | `/api/v1/employees` | List/create employees |
 | PATCH | `/api/v1/employees/:id` | Update employee |
 | GET, POST | `/api/v1/approvals` | List/create approval requests |
@@ -112,7 +114,9 @@ All endpoints except health and login require `Authorization: Bearer <token>`.
 - Backend module files are kept directly inside each module folder (controller/service/routes/validation/types naming convention); no unnecessary nested controller/service folders.
 - The backend is the authority for authentication, authorization and database writes.
 - AI Engine must call permission-checked backend APIs; it must never connect directly to PostgreSQL.
-- This is a functional MVP foundation, not a production-complete ERP. Attendance, leave, recruitment, full QA workflows, finance ledger, document storage, real-time sockets, background queues, granular permission matrix, refresh-token rotation, password recovery, and real LLM tool execution are not complete in this build.
+- Task status must be changed through `/tasks/:id/transitions`; direct status updates are rejected. Final task/project completion requires an approved release request tied to that entity.
+- Role permissions are stored in the database and applied by API middleware. Rerun `npm run db:seed` after applying the new migration so existing roles receive permission assignments.
+- This is a functional MVP foundation, not a production-complete ERP. Attendance, leave, recruitment, full QA test-case/execution flows, finance ledger, document storage, real-time sockets, background queues, refresh-token rotation, password recovery, and real LLM tool execution are not complete in this build.
 - Do not expose the seeded admin password publicly or reuse it in production. Use HTTPS and a strong unique JWT secret.
 
 ## Verification
