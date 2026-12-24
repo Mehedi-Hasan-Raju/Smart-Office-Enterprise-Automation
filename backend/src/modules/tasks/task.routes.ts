@@ -1,0 +1,2 @@
+import {Router} from "express";import {authenticate,allowRoles} from "../../middleware/authenticate";import * as c from "./task.controller";
+const router=Router();router.use(authenticate);router.get("/",c.list);router.post("/",allowRoles("CEO","ADMIN","PROJECT_MANAGER","TEAM_LEAD"),c.create);router.patch("/:id",allowRoles("CEO","ADMIN","PROJECT_MANAGER","TEAM_LEAD","DEVELOPER","QA_ENGINEER"),c.update);router.delete("/:id",allowRoles("CEO","ADMIN","PROJECT_MANAGER","TEAM_LEAD"),c.remove);export default router;

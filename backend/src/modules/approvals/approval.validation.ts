@@ -1,0 +1,1 @@
+import {z} from "zod";export const createApprovalSchema=z.object({title:z.string().min(3),description:z.string().optional()});export const decisionSchema=z.object({status:z.enum(["APPROVED","REJECTED"])});

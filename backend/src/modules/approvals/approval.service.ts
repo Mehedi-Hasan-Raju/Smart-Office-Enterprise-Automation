@@ -1,0 +1,3 @@
+import {prisma} from "../../config/database";import type {ApprovalDecision,CreateApprovalInput} from "./approval.types";
+export const listApprovals=()=>prisma.approvalRequest.findMany({orderBy:{createdAt:"desc"}});export const createApproval=(input:CreateApprovalInput,requestedBy:string)=>prisma.approvalRequest.create({data:{...input,requestedBy}});
+export async function decideApproval(id:string,decision:ApprovalDecision,reviewedBy:string){const row=await prisma.approvalRequest.update({where:{id},data:{status:decision.status,reviewedBy,reviewedAt:new Date()}});await prisma.auditLog.create({data:{actorId:reviewedBy,action:`APPROVAL_${decision.status}`,entityType:"ApprovalRequest",entityId:row.id}});return row;}

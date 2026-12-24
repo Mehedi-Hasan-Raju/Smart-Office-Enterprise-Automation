@@ -1,0 +1,3 @@
+import {z} from "zod";
+export const createProjectSchema=z.object({code:z.string().min(2),name:z.string().min(2),description:z.string().optional(),status:z.enum(["PLANNING","ACTIVE","ON_HOLD","COMPLETED","CANCELLED"]).optional(),startDate:z.coerce.date().optional(),dueDate:z.coerce.date().optional(),budget:z.coerce.number().nonnegative().optional()});
+export const updateProjectSchema=z.object({name:z.string().min(2).optional(),description:z.string().nullable().optional(),status:z.enum(["PLANNING","ACTIVE","ON_HOLD","COMPLETED","CANCELLED"]).optional(),dueDate:z.coerce.date().nullable().optional(),budget:z.coerce.number().nonnegative().nullable().optional()});

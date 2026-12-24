@@ -1,0 +1,3 @@
+import type {Request,Response,NextFunction} from "express";import {login,getCurrentUser} from "./auth.service";import {loginSchema} from "./auth.validation";
+export async function loginController(req:Request,res:Response,next:NextFunction){try{const result=await login(loginSchema.parse(req.body));if(!result)return res.status(401).json({message:"Invalid email or password"});res.json(result);}catch(e){next(e);}}
+export async function meController(req:Request,res:Response,next:NextFunction){try{const user=await getCurrentUser(req.user!.id);if(!user)return res.status(404).json({message:"User not found"});res.json(user);}catch(e){next(e);}}

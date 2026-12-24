@@ -1,0 +1,2 @@
+import {prisma} from "../../config/database";
+export async function getOverview(){const [projects,employees,completedTasks,openTasks,pendingApprovals,openBugs]=await Promise.all([prisma.project.count({where:{status:"ACTIVE"}}),prisma.employee.count({where:{employmentStatus:"ACTIVE"}}),prisma.task.count({where:{status:"DONE"}}),prisma.task.count({where:{status:{not:"DONE"}}}),prisma.approvalRequest.count({where:{status:"PENDING"}}),prisma.bug.count({where:{status:"OPEN"}})]);return {projects,employees,completedTasks,openTasks,pendingApprovals,openBugs};}

@@ -1,0 +1,1 @@
+import type {Request,Response,NextFunction} from "express";import {getOverview} from "./dashboard.service";export async function overview(_req:Request,res:Response,next:NextFunction){try{res.json(await getOverview());}catch(e){next(e);}}
