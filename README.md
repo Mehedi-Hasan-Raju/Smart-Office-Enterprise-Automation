@@ -5,12 +5,14 @@ SynapseOS is a modular software-firm management ERP MVP. The repository contains
 ## Implemented in this build
 
 ### Frontend
-- Minimal enterprise workspace shell with responsive navigation.
-- Sign-in screen connected to the backend JWT login endpoint.
-- Overview dashboard UI.
-- Live API-backed Projects, Tasks, People & HR, and Approvals list pages.
-- Create forms for projects, tasks, employees, and approval requests.
-- Search, loading, empty and API-error states.
+- Responsive, role-aware workspace navigation with workspace search and notifications.
+- Sign-in through the backend with access-token refresh, protected routes, and sign-out.
+- Live, role-scoped dashboard counts, project summaries and task views; no sample company data is presented as live.
+- API-backed Projects, Tasks, People & HR, Approvals, QA, Finance, Workflows, Documents, Activity, AI routing and Settings modules.
+- Project and task lifecycle actions, task comments/dependencies, leave decisions, QA test results and bug tracking.
+- Finance budgets/expenses/invoices/transactions/payroll, with approved-budget and role-based action checks surfaced in the UI.
+- Workflow-run controls, searchable documents, audit history, department/company administration, user/role permissions and agent/tool configuration.
+- Reusable forms, loading/empty/error states, responsive tables and permission-aware actions.
 
 ### Backend
 - Express 5 + TypeScript API with Helmet, CORS, JSON limits and centralized error handling.
