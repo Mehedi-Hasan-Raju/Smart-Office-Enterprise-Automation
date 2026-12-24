@@ -14,12 +14,13 @@ SynapseOS is a modular software-firm management ERP MVP. The repository contains
 
 ### Backend
 - Express 5 + TypeScript API with Helmet, CORS, JSON limits and centralized error handling.
-- Prisma + PostgreSQL schema.
+- Prisma 7 + PostgreSQL schema, migrations, and seed.
 - JWT authentication (`/auth/login`, `/auth/me`) with login rate limiting, live account/role checks and database-backed role permissions.
-- Employee, project, task, approval and dashboard overview endpoints.
-- Zod request validation, bcrypt password hashing, scoped project/task reads, and audit events.
+- Employee, project, task, approval, dashboard, HR, QA, finance, workflow, notification, document retrieval, company/department, agent configuration and admin endpoints.
+- Zod 4 request validation, bcrypt password hashing, refresh-token rotation, project/task scope checks, and audit events.
 - Backend-enforced task review/QA transitions and an approval history with approver-role and self-approval checks.
-- Seed data for the eight company roles, permission assignments, six departments, and a local admin account.
+- Durable PostgreSQL workflow-event outbox with polling delivery and authenticated Socket.IO rooms (no Redis dependency).
+- Seed data for company roles, permission assignments, departments, and a local admin account.
 
 ### AI Engine
 - FastAPI health endpoint and role-to-agent routing endpoint.
@@ -31,14 +32,15 @@ SynapseOS is a modular software-firm management ERP MVP. The repository contains
 - PostgreSQL 15+ (or Docker Desktop)
 - Python 3.11+
 
-## Start PostgreSQL and Redis
+## Start PostgreSQL
 From the repository root:
 
 ```bash
-docker compose up -d postgres redis
+docker compose up -d postgres
 ```
 
 If Docker is unavailable, install PostgreSQL locally and create a database named `synapseos`.
+If you use the configured Neon database, you do not need to run PostgreSQL locally.
 
 ## Start the backend (Windows PowerShell)
 
@@ -106,6 +108,14 @@ Agent list: `http://localhost:8000/api/v1/agents`
 | GET, POST | `/api/v1/approvals` | List/create approval requests |
 | PATCH | `/api/v1/approvals/:id/decision` | Approve/reject request |
 | GET | `/api/v1/dashboard/overview` | Dashboard counts |
+| GET, POST | `/api/v1/hr/attendance`, `/api/v1/hr/leaves` | Attendance and leave management |
+| GET, POST | `/api/v1/qa/test-cases`, `/api/v1/qa/test-runs` | QA cases and test runs |
+| GET, POST | `/api/v1/finance/expenses`, `/api/v1/finance/invoices` | Finance records |
+| GET, POST | `/api/v1/workflows`, `/api/v1/workflows/:id/runs` | Workflow definitions and idempotent runs |
+| GET, PATCH | `/api/v1/notifications` | User notifications and preferences |
+| GET, POST | `/api/v1/documents`, `/api/v1/documents/search` | Project-scoped documents and keyword retrieval |
+| GET, POST | `/api/v1/admin/departments`, `/api/v1/admin/agents` | Department and agent configuration |
+| GET | `/api/v1/admin/audit` | Audit history (administrator only) |
 
 All endpoints except health and login require `Authorization: Bearer <token>`.
 
@@ -116,8 +126,13 @@ All endpoints except health and login require `Authorization: Bearer <token>`.
 - AI Engine must call permission-checked backend APIs; it must never connect directly to PostgreSQL.
 - Task status must be changed through `/tasks/:id/transitions`; direct status updates are rejected. Final task/project completion requires an approved release request tied to that entity.
 - Role permissions are stored in the database and applied by API middleware. Rerun `npm run db:seed` after applying the new migration so existing roles receive permission assignments.
-- This is a functional MVP foundation, not a production-complete ERP. Attendance, leave, recruitment, full QA test-case/execution flows, finance ledger, document storage, real-time sockets, background queues, refresh-token rotation, password recovery, and real LLM tool execution are not complete in this build.
+- Workflow events are persisted in PostgreSQL and processed by a background poller. No Redis service or Redis URL is needed; Socket.IO delivers events to clients connected to this backend instance.
+- `/api/v1/health` reports PostgreSQL status.
+- Workflow approvals and admin role/permission changes are audit-logged; a permission-change approval can be consumed only once.
+- Documents currently use PostgreSQL text and chunk-based keyword retrieval; object storage, vector embeddings and semantic retrieval are not configured.
+- The AI Engine still routes agent requests but does not execute LLMs or business tools. Agent and tool configuration is available in the backend, but execution requires a permission-checked AI Engine integration.
+- The expanded `20261225010000_business_modules` migration is applied to the confirmed development database. For another environment, verify its target and backup before applying migrations.
 - Do not expose the seeded admin password publicly or reuse it in production. Use HTTPS and a strong unique JWT secret.
 
 ## Verification
-See `VERIFICATION.md` for the checks completed and the environment limitations. TypeScript/TSX syntax and AI Engine route tests passed in the packaging environment. Full Next.js/Express builds and Prisma/PostgreSQL end-to-end tests could not be run there because npm registry DNS and Docker/PostgreSQL were unavailable. Run the setup commands above on your computer and complete API, authorization and browser workflow tests before production use.
+See `VERIFICATION.md` for the checks completed and the environment limitations. Run API, authorization and browser workflow tests before production use.

@@ -1,6 +1,7 @@
 import type { ApprovalType } from "@prisma/client";
 import { prisma } from "../../config/database";
 import { HttpError } from "../../shared/http-error";
+import { recordWorkflowEvent } from "../../shared/workflow-events";
 import type { ApprovalDecision, CreateApprovalInput } from "./approval.types";
 
 type Actor = { id: string; roles: string[] };
@@ -45,13 +46,25 @@ export async function createApproval(input: CreateApprovalInput, actor: Actor) {
         comment: input.description,
       },
     });
-    await tx.auditLog.create({
+    const audit = await tx.auditLog.create({
       data: {
         actorId: actor.id,
         action: "APPROVAL_REQUESTED",
         entityType: "ApprovalRequest",
         entityId: row.id,
         metadata: { requestType: input.requestType, requiredRole: row.requiredRole },
+      },
+    });
+    await recordWorkflowEvent(tx, {
+      eventType: "APPROVAL_REQUESTED",
+      idempotencyKey: `audit:${audit.id}`,
+      payload: {
+        userId: actor.id,
+        roleAudience: [row.requiredRole],
+        entityType: "ApprovalRequest",
+        entityId: row.id,
+        title: "Approval requested",
+        notificationBody: row.title,
       },
     });
     return tx.approvalRequest.findUniqueOrThrow({
@@ -86,13 +99,49 @@ export async function decideApproval(id: string, decision: ApprovalDecision, act
         comment: decision.comment,
       },
     });
-    await tx.auditLog.create({
+    if (approval.relatedEntityType === "WorkflowRun" && approval.relatedEntityId) {
+      const run = await tx.workflowRun.findUnique({ where: { id: approval.relatedEntityId } });
+      if (!run || run.status !== "WAITING_APPROVAL") {
+        throw new HttpError(409, "Workflow is no longer waiting for approval");
+      }
+      await tx.workflowRun.update({
+        where: { id: run.id },
+        data: {
+          status: decision.status === "APPROVED" ? "RUNNING" : "FAILED",
+          completedAt: decision.status === "REJECTED" ? new Date() : null,
+        },
+      });
+      await recordWorkflowEvent(tx, {
+        eventType: `WORKFLOW_APPROVAL_${decision.status}`,
+        idempotencyKey: `${approval.id}:decision`,
+        workflowRunId: run.id,
+        payload: {
+          userId: run.createdById,
+          entityType: run.entityType,
+          entityId: run.entityId,
+          title: `Workflow approval ${decision.status.toLowerCase()}`,
+          notificationBody: decision.comment ?? approval.title,
+        },
+      });
+    }
+    const audit = await tx.auditLog.create({
       data: {
         actorId: actor.id,
         action: `APPROVAL_${decision.status}`,
         entityType: "ApprovalRequest",
         entityId: id,
         metadata: { requestType: approval.requestType, comment: decision.comment },
+      },
+    });
+    await recordWorkflowEvent(tx, {
+      eventType: `APPROVAL_${decision.status}`,
+      idempotencyKey: `audit:${audit.id}`,
+      payload: {
+        userId: approval.requestedBy,
+        entityType: "ApprovalRequest",
+        entityId: id,
+        title: `Approval ${decision.status.toLowerCase()}`,
+        notificationBody: decision.comment ?? approval.title,
       },
     });
     return tx.approvalRequest.findUniqueOrThrow({

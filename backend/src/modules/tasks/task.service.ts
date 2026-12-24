@@ -1,6 +1,7 @@
 import type { Prisma, TaskStatus } from "@prisma/client";
 import { prisma } from "../../config/database";
 import { HttpError } from "../../shared/http-error";
+import { recordWorkflowEvent } from "../../shared/workflow-events";
 import type { CreateTaskInput } from "./task.types";
 import { assertTaskTransition } from "./task-workflow";
 
@@ -103,13 +104,30 @@ export async function createTask(input: CreateTaskInput, actor: Actor) {
         status: input.assigneeId ? "ASSIGNED" : "TODO",
       },
     });
-    await tx.auditLog.create({
+    if (input.assigneeId) {
+      await tx.taskAssignment.create({
+        data: { taskId: task.id, userId: input.assigneeId, assignedById: actor.id },
+      });
+    }
+    const audit = await tx.auditLog.create({
       data: {
         actorId: actor.id,
         action: "TASK_CREATED",
         entityType: "Task",
         entityId: task.id,
         metadata: { initialStatus: task.status },
+      },
+    });
+    await recordWorkflowEvent(tx, {
+      eventType: "TASK_CREATED",
+      idempotencyKey: `audit:${audit.id}`,
+      payload: {
+        userId: task.assigneeId ?? actor.id,
+        projectId: task.projectId,
+        entityType: "Task",
+        entityId: task.id,
+        title: "Task created",
+        notificationBody: task.title,
       },
     });
     return task;
@@ -145,14 +163,39 @@ export async function updateTask(id: string, data: Prisma.TaskUncheckedUpdateInp
       where: { id },
       data: { ...data, ...(status ? { status } : {}) },
     });
-    if (status) {
-      await tx.auditLog.create({
+    if (data.assigneeId !== undefined && data.assigneeId !== task.assigneeId) {
+      if (task.assigneeId) {
+        await tx.taskAssignment.updateMany({
+          where: { taskId: id, userId: task.assigneeId, unassignedAt: null },
+          data: { unassignedAt: new Date() },
+        });
+      }
+      if (typeof data.assigneeId === "string") {
+        await tx.taskAssignment.create({
+          data: { taskId: id, userId: data.assigneeId, assignedById: actor.id },
+        });
+      }
+    }
+    if (status || (data.assigneeId !== undefined && data.assigneeId !== task.assigneeId)) {
+      const audit = await tx.auditLog.create({
         data: {
           actorId: actor.id,
-          action: `TASK_STATUS_${status}`,
+          action: status ? `TASK_STATUS_${status}` : "TASK_ASSIGNED",
           entityType: "Task",
           entityId: id,
-          metadata: { from: task.status, to: status },
+          metadata: { from: task.status, ...(status ? { to: status } : {}) },
+        },
+      });
+      await recordWorkflowEvent(tx, {
+        eventType: status ? `TASK_STATUS_${status}` : "TASK_ASSIGNED",
+        idempotencyKey: `audit:${audit.id}`,
+        payload: {
+          userId: typeof data.assigneeId === "string" ? data.assigneeId : task.assigneeId ?? task.creatorId,
+          projectId: task.projectId,
+          entityType: "Task",
+          entityId: id,
+          title: status ? "Task status changed" : "Task assignment changed",
+          notificationBody: task.title,
         },
       });
     }
@@ -163,6 +206,15 @@ export async function updateTask(id: string, data: Prisma.TaskUncheckedUpdateInp
 export async function transitionTask(id: string, next: TaskStatus, actor: Actor) {
   const task = await getAccessibleTask(id, actor);
   assertTaskTransition(task.status, next, task.assigneeId, actor);
+  if (next === "IN_PROGRESS") {
+    const pendingDependencies = await prisma.taskDependency.findMany({
+      where: { taskId: id, dependsOnTask: { status: { not: "COMPLETED" } } },
+      select: { dependsOnTask: { select: { title: true } } },
+    });
+    if (pendingDependencies.length > 0) {
+      throw new HttpError(409, "Complete all prerequisite tasks before starting this task");
+    }
+  }
   if (next === "COMPLETED") {
     const releaseApproval = await prisma.approvalRequest.findFirst({
       where: { requestType: "RELEASE", relatedEntityType: "Task", relatedEntityId: id, status: "APPROVED" },
@@ -179,7 +231,7 @@ export async function transitionTask(id: string, next: TaskStatus, actor: Actor)
     if (result.count !== 1) {
       throw new HttpError(409, "Task changed while this transition was being applied; reload and try again");
     }
-    await tx.auditLog.create({
+    const audit = await tx.auditLog.create({
       data: {
         actorId: actor.id,
         action: `TASK_STATUS_${next}`,
@@ -188,8 +240,89 @@ export async function transitionTask(id: string, next: TaskStatus, actor: Actor)
         metadata: { from: task.status, to: next },
       },
     });
+    await recordWorkflowEvent(tx, {
+      eventType: `TASK_STATUS_${next}`,
+      idempotencyKey: `audit:${audit.id}`,
+      payload: {
+        userId: task.assigneeId ?? task.creatorId,
+        projectId: task.projectId,
+        entityType: "Task",
+        entityId: id,
+        title: "Task status changed",
+        notificationBody: `${task.title}: ${task.status} to ${next}`,
+      },
+    });
     return tx.task.findUniqueOrThrow({ where: { id } });
   });
+}
+
+export async function listTaskComments(id: string, actor: Actor) {
+  await getAccessibleTask(id, actor);
+  return prisma.taskComment.findMany({
+    where: { taskId: id },
+    include: { author: { select: { id: true, name: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+}
+
+export async function addTaskComment(id: string, body: string, actor: Actor) {
+  await getAccessibleTask(id, actor);
+  return prisma.$transaction(async (tx) => {
+    const comment = await tx.taskComment.create({ data: { taskId: id, authorId: actor.id, body } });
+    await tx.auditLog.create({
+      data: { actorId: actor.id, action: "TASK_COMMENT_ADDED", entityType: "Task", entityId: id },
+    });
+    return comment;
+  });
+}
+
+export async function listTaskDependencies(id: string, actor: Actor) {
+  await getAccessibleTask(id, actor);
+  return prisma.taskDependency.findMany({
+    where: { taskId: id },
+    include: { dependsOnTask: { select: { id: true, title: true, status: true } } },
+  });
+}
+
+export async function addTaskDependency(id: string, dependsOnId: string, actor: Actor) {
+  if (!actor.roles.some((role) => [...projectRoles, ...elevatedRoles].includes(role))) {
+    throw new HttpError(403, "Only a project manager or team lead can manage task dependencies");
+  }
+  const [task, dependency] = await Promise.all([
+    getAccessibleTask(id, actor),
+    getAccessibleTask(dependsOnId, actor),
+  ]);
+  if (id === dependsOnId) throw new HttpError(400, "A task cannot depend on itself");
+  if (task.projectId !== dependency.projectId) {
+    throw new HttpError(400, "Task dependencies must belong to the same project");
+  }
+
+  const edges = await prisma.taskDependency.findMany({
+    where: { task: { projectId: task.projectId } },
+    select: { taskId: true, dependsOnId: true },
+  });
+  const graph = new Map<string, string[]>();
+  for (const edge of edges) graph.set(edge.taskId, [...(graph.get(edge.taskId) ?? []), edge.dependsOnId]);
+  const pending = [dependsOnId];
+  const visited = new Set<string>();
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (!current) continue;
+    if (current === id) throw new HttpError(409, "This dependency would create a cycle");
+    if (visited.has(current)) continue;
+    visited.add(current);
+    pending.push(...(graph.get(current) ?? []));
+  }
+
+  return prisma.taskDependency.create({ data: { taskId: id, dependsOnId } });
+}
+
+export async function removeTaskDependency(id: string, dependsOnId: string, actor: Actor) {
+  if (!actor.roles.some((role) => [...projectRoles, ...elevatedRoles].includes(role))) {
+    throw new HttpError(403, "Only a project manager or team lead can manage task dependencies");
+  }
+  await getAccessibleTask(id, actor);
+  return prisma.taskDependency.delete({ where: { taskId_dependsOnId: { taskId: id, dependsOnId } } });
 }
 
 export async function deleteTask(id: string, actor: Actor) {

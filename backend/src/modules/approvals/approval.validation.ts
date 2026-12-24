@@ -16,7 +16,29 @@ export const createApprovalSchema = z.object({
   ]).default("GENERAL"),
   relatedEntityType: z.string().min(1).max(100).optional(),
   relatedEntityId: z.string().min(1).max(100).optional(),
-}).strict();
+  requestData: z.record(z.string(), z.json()).optional(),
+}).strict().superRefine((request, context) => {
+  if (request.requestType === "BUDGET") {
+    const data = request.requestData;
+    if (request.relatedEntityType !== "Project" || !request.relatedEntityId ||
+        !data || typeof data.amount !== "number" || data.amount <= 0 ||
+        typeof data.currency !== "string" || !/^[A-Z]{3}$/.test(data.currency)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["requestData"],
+        message: "Budget approvals must identify a project and include amount and currency",
+      });
+    }
+  }
+  if (request.requestType === "PERMISSION_CHANGE" &&
+      (!request.relatedEntityType || !request.relatedEntityId)) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["relatedEntityId"],
+      message: "Permission-change approvals must identify the target role or user",
+    });
+  }
+});
 
 export const decisionSchema = z.object({
   status: z.enum(["APPROVED", "REJECTED"]),

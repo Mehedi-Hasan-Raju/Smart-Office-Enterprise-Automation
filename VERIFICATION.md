@@ -1,16 +1,17 @@
 # Verification report
 
-Date: 2026-12-25 (execution environment)
+## Backend checks completed
+- Prisma schema validation and Prisma Client generation: **passed** (Prisma 7.10.1).
+- TypeScript backend build: **passed**.
+- Focused backend tests: **8 passed**.
+- `npm audit`: **0 vulnerabilities**.
+- Migration SQL generation from the full schema: **passed**.
+- The `20261225010000_business_modules` migration was applied to the confirmed development Neon database; `prisma migrate status` reports the schema is up to date.
+- The expanded role/permission seed completed successfully.
+- Production startup entrypoint is `dist/src/server.js` and checks the database schema before listening.
+- Runtime smoke test without Redis: backend root endpoint returned `running` and `/api/v1/health` reported the database as `ok`.
 
-## Checks completed
-- Parsed/transpiled all 53 TypeScript and TSX source files with the globally available TypeScript compiler API: **0 syntax diagnostics**.
-- Compiled Python AI Engine modules with `python -m compileall`: **passed**.
-- FastAPI TestClient checks: `/health`, eight-agent catalogue, project-manager routing, and developer routing: **4 checks passed**.
-- Confirmed source tree contains the frontend, backend, Prisma schema/seed, and AI Engine code.
-
-## Checks blocked in this environment
-- `npm install` could not complete because DNS/network access to `registry.npmjs.org` failed (`EAI_AGAIN`). Therefore Next.js production build and Express TypeScript typecheck could not be run here.
-- Docker is not installed and no local PostgreSQL server is available. Therefore Prisma Client generation, migration execution, database seed, and authenticated end-to-end API tests could not be run here.
-
-## Honest status
-This archive is a functional MVP source package, not a production-ready full ERP. The backend/frontend need dependency installation and PostgreSQL setup on the target computer before their runtime integration can be verified. The AI Engine currently routes requests to role-specific agent identifiers; it does not yet call an LLM or execute business tools.
+## Runtime notes
+- Workflow events are persisted and polled from PostgreSQL; no Redis service or Redis environment variable is required.
+- Socket.IO events are delivered to clients connected to the same backend instance. Multi-instance Socket.IO fanout would need a shared adapter.
+- The AI Engine still routes agent requests but does not execute LLMs or business tools. Agent and tool configuration is available in the backend; execution needs a permission-checked AI Engine integration.

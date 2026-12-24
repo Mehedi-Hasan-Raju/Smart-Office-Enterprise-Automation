@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../config/database";
 import { HttpError } from "../../shared/http-error";
+import { recordWorkflowEvent } from "../../shared/workflow-events";
 import type { CreateProjectInput } from "./project.types";
 
 type Actor = { id: string; roles: string[] };
@@ -42,8 +43,20 @@ export async function createProject(input: CreateProjectInput, actor: Actor) {
         members: { create: members.map((userId) => ({ userId })) },
       },
     });
-    await tx.auditLog.create({
+    const audit = await tx.auditLog.create({
       data: { actorId: actor.id, action: "PROJECT_CREATED", entityType: "Project", entityId: project.id },
+    });
+    await recordWorkflowEvent(tx, {
+      eventType: "PROJECT_CREATED",
+      idempotencyKey: `audit:${audit.id}`,
+      payload: {
+        userId: actor.id,
+        projectId: project.id,
+        entityType: "Project",
+        entityId: project.id,
+        title: "Project created",
+        notificationBody: `${project.name} was created.`,
+      },
     });
     return project;
   });
@@ -112,8 +125,20 @@ export async function updateProject(id: string, data: Prisma.ProjectUncheckedUpd
   }
   return prisma.$transaction(async (tx) => {
     const updated = await tx.project.update({ where: { id }, data });
-    await tx.auditLog.create({
+    const audit = await tx.auditLog.create({
       data: { actorId: actor.id, action: "PROJECT_UPDATED", entityType: "Project", entityId: id },
+    });
+    await recordWorkflowEvent(tx, {
+      eventType: typeof data.status === "string" ? `PROJECT_STATUS_${data.status}` : "PROJECT_UPDATED",
+      idempotencyKey: `audit:${audit.id}`,
+      payload: {
+        userId: actor.id,
+        projectId: id,
+        entityType: "Project",
+        entityId: id,
+        title: "Project updated",
+        notificationBody: `${project.name} was updated.`,
+      },
     });
     return updated;
   });

@@ -1,8 +1,12 @@
 import "dotenv/config";
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, type Role } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
 import bcrypt from "bcryptjs";
+import { env } from "../src/config/env";
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient({
+  adapter: new PrismaPg({ connectionString: env.DATABASE_URL }),
+});
 const roleNames = [
   "CEO",
   "ADMIN",
@@ -28,10 +32,34 @@ const permissionDefinitions: Record<string, string[]> = {
   "approvals:request": roleNames,
   "approvals:decide": ["CEO", "ADMIN", "HR_MANAGER", "PROJECT_MANAGER", "TEAM_LEAD", "FINANCE_MANAGER"],
   "dashboard:read": roleNames,
+  "hr:read": ["CEO", "ADMIN", "HR_MANAGER"],
+  "hr:write": ["CEO", "ADMIN", "HR_MANAGER"],
+  "hr:attendance:write": roleNames,
+  "hr:leave:request": roleNames,
+  "hr:leave:decide": ["CEO", "ADMIN", "HR_MANAGER"],
+  "qa:read": ["CEO", "ADMIN", "PROJECT_MANAGER", "TEAM_LEAD", "DEVELOPER", "QA_ENGINEER"],
+  "qa:write": ["CEO", "ADMIN", "PROJECT_MANAGER", "TEAM_LEAD", "QA_ENGINEER"],
+  "finance:read": ["CEO", "ADMIN", "FINANCE_MANAGER"],
+  "finance:write": ["CEO", "ADMIN", "FINANCE_MANAGER"],
+  "finance:expense:read": roleNames,
+  "finance:expense:submit": roleNames,
+  "finance:payroll:read": ["CEO", "ADMIN", "FINANCE_MANAGER"],
+  "finance:payroll:write": ["CEO", "ADMIN", "FINANCE_MANAGER"],
+  "workflow:read": roleNames,
+  "workflow:write": ["CEO", "ADMIN", "PROJECT_MANAGER"],
+  "notifications:read": roleNames,
+  "notifications:write": roleNames,
+  "documents:read": roleNames,
+  "documents:write": ["CEO", "ADMIN", "PROJECT_MANAGER", "TEAM_LEAD", "DEVELOPER"],
+  "departments:read": ["CEO", "ADMIN", "HR_MANAGER"],
+  "departments:write": ["CEO", "ADMIN", "HR_MANAGER"],
+  "company:manage": ["CEO", "ADMIN"],
+  "agents:manage": ["CEO", "ADMIN"],
+  "audit:read": ["CEO", "ADMIN"],
 };
 
 async function main() {
-  const roles = [];
+  const roles: Role[] = [];
   for (const name of roleNames) {
     roles.push(await prisma.role.upsert({
       where: { name },
@@ -69,7 +97,10 @@ async function main() {
       return role && permission ? [{ roleId: role.id, permissionId: permission.id }] : [];
     }),
   );
-  await prisma.rolePermission.createMany({ data: rolePermissionRows, skipDuplicates: true });
+  await prisma.$transaction(async (tx) => {
+    await tx.rolePermission.deleteMany({ where: { roleId: { in: roles.map((role) => role.id) } } });
+    await tx.rolePermission.createMany({ data: rolePermissionRows, skipDuplicates: true });
+  });
 
   if (process.env.NODE_ENV === "production" && !process.env.SEED_ADMIN_PASSWORD) {
     throw new Error("SEED_ADMIN_PASSWORD must be set before seeding in production");
