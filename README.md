@@ -1,6 +1,6 @@
 # SynapseOS — Software Firm Management Workspace
 
-SynapseOS is a modular software-firm management ERP MVP. The repository contains three separate applications: a Next.js frontend, an Express/Prisma backend, and a FastAPI agent-routing service.
+SynapseOS is a modular software-firm management ERP MVP. The repository contains three separate applications: a Next.js frontend, an Express/Prisma backend, and a FastAPI AI workflow service.
 
 ## Implemented in this build
 
@@ -25,9 +25,11 @@ SynapseOS is a modular software-firm management ERP MVP. The repository contains
 - Seed data for company roles, permission assignments, departments, and a local admin account.
 
 ### AI Engine
-- FastAPI health endpoint and role-to-agent routing endpoint.
-- Eight role-specific agent routes.
-- Routing only: no LLM generation, external tools, or database writes are falsely represented as implemented. Add an LLM provider and permission-checked backend tools before enabling autonomous workflows.
+- FastAPI service with ten role-focused agent definitions and a default agent mapping for the eight built-in roles.
+- LangGraph workflows for project planning and gated project creation, plus permission-scoped analysis for HR, finance, QA, executive reporting, delivery risks and other supported intents.
+- OpenAI-compatible structured-output provider; it can use a hosted provider or a local Ollama endpoint.
+- Analysis agents use allowlisted, read-only Backend tools. Project creation and approved assignment actions are performed through permission-checked Backend APIs, never by direct AI access to PostgreSQL.
+- Human approval gates remain in place for project plans, resource allocation, budgets, final project approval and release. AI does not approve requests, run QA tests, make payments or perform developer work.
 
 ## Requirements
 - Node.js 20+
@@ -84,11 +86,16 @@ Open another terminal:
 
 ```powershell
 cd ai-engine
+Copy-Item .env.example .env
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
+
+Configure `BACKEND_INTERNAL_URL` and `AI_ENGINE_INTERNAL_SECRET` in `ai-engine\.env`. The same internal secret must be set as `AI_ENGINE_INTERNAL_SECRET` in `backend\.env`; configure the Backend's `AI_ENGINE_URL` to point to this Engine.
+
+Configure `OPENAI_API_KEY`, `OPENAI_BASE_URL`, and `OPENAI_MODEL` for an OpenAI-compatible provider. For local Ollama, use its OpenAI-compatible `/v1` endpoint and the model installed in Ollama. The Engine currently requires `OPENAI_API_KEY` to be non-empty even when using Ollama; keep provider credentials server-side and never put them in the frontend.
 
 AI health: `http://localhost:8000/health`  
 Agent list: `http://localhost:8000/api/v1/agents`
@@ -118,6 +125,10 @@ Agent list: `http://localhost:8000/api/v1/agents`
 | GET, POST | `/api/v1/documents`, `/api/v1/documents/search` | Project-scoped documents and keyword retrieval |
 | GET, POST | `/api/v1/admin/departments`, `/api/v1/admin/agents` | Department and agent configuration |
 | GET | `/api/v1/admin/audit` | Audit history (administrator only) |
+| GET | `/api/v1/ai/agents` | List agents available to the authenticated user's roles |
+| POST | `/api/v1/ai/command` | Submit an AI command |
+| GET | `/api/v1/ai/workflows`, `/api/v1/ai/workflows/:id` | List workflow runs and inspect a run |
+| POST | `/api/v1/ai/workflows/:id/resume`, `/api/v1/ai/workflows/:id/retry`, `/api/v1/ai/workflows/:id/cancel` | Continue, retry or cancel a workflow |
 
 All endpoints except health and login require `Authorization: Bearer <token>`.
 
@@ -132,7 +143,10 @@ All endpoints except health and login require `Authorization: Bearer <token>`.
 - `/api/v1/health` reports PostgreSQL status.
 - Workflow approvals and admin role/permission changes are audit-logged; a permission-change approval can be consumed only once.
 - Documents currently use PostgreSQL text and chunk-based keyword retrieval; object storage, vector embeddings and semantic retrieval are not configured.
-- The AI Engine still routes agent requests but does not execute LLMs or business tools. Agent and tool configuration is available in the backend, but execution requires a permission-checked AI Engine integration.
+- The AI Engine authenticates through the Backend using the user's bearer token and a server-to-server shared secret. It does not connect directly to PostgreSQL. Read-only analysis tools check the user's Backend permissions; project creation and assignment writes use separately permission-checked Backend operations and approval gates.
+- AI provider configuration is server-side. The default provider is OpenAI-compatible; `OPENAI_BASE_URL` and `OPENAI_MODEL` can target a compatible service such as local Ollama. A non-empty `OPENAI_API_KEY` is currently required by the Engine even for local Ollama.
+- Assignment recommendations use recorded skills and active-task counts; employee availability is not exposed to the Engine and is not inferred. Resource allocation requires human approval before assignments are applied.
+- Project plan, resource allocation, budget, final project and release decisions remain human approvals. Development, Team Lead review and QA execution remain role-owned actions.
 - The expanded `20261225010000_business_modules` migration is applied to the confirmed development database. For another environment, verify its target and backup before applying migrations.
 - Do not expose the seeded admin password publicly or reuse it in production. Use HTTPS and a strong unique JWT secret.
 

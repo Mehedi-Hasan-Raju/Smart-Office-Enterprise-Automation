@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { apiDelete, apiPatch, apiPost } from "@/lib/api";
 import { useResource } from "@/lib/use-resource";
@@ -50,6 +50,7 @@ export function TasksClient() {
   const user = useSessionUser();
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<Task | null>(null);
+  const requestedTaskId = useRef<string | null>(null);
   const [query, setQuery] = useState("");
   const [projectFilter, setProjectFilter] = useState("");
   const [error, setError] = useState("");
@@ -59,6 +60,17 @@ export function TasksClient() {
     (!projectFilter || task.projectId === projectFilter) &&
     `${task.title} ${task.project?.name ?? ""} ${task.status} ${task.priority}`.toLowerCase().includes(query.toLowerCase()),
   ), [resource.data, projectFilter, query]);
+
+  useEffect(() => {
+    if (resource.loading) return;
+    const taskId = new URLSearchParams(window.location.search).get("taskId");
+    if (!taskId || taskId === requestedTaskId.current) return;
+    const task = resource.data?.find((item) => item.id === taskId);
+    if (task) {
+      requestedTaskId.current = taskId;
+      setSelected(task);
+    }
+  }, [resource.data, resource.loading]);
 
   async function create(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();

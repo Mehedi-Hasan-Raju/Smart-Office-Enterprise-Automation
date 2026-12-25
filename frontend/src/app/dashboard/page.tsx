@@ -213,7 +213,11 @@ export default function Dashboard() {
                 <thead><tr className="text-[10px] uppercase tracking-wide text-slate-400"><th className="px-2 pb-3 font-medium">Task</th><th className="px-2 pb-3 font-medium">Project</th><th className="px-2 pb-3 font-medium">Owner</th><th className="px-2 pb-3 font-medium">Status</th><th className="px-2 pb-3 font-medium">Due</th></tr></thead>
                 <tbody>{(tasks.data ?? []).slice(0, 7).map((task) => (
                   <tr key={task.id} className="border-t border-slate-100">
-                    <td className="px-2 py-3 text-xs font-medium text-slate-700">{task.title}</td>
+                    <td className="px-2 py-3 text-xs font-medium text-slate-700">
+                      <Link href={`/tasks?taskId=${encodeURIComponent(task.id)}`} className="hover:text-blue-700">
+                        {task.title}
+                      </Link>
+                    </td>
                     <td className="px-2 py-3 text-[11px] text-slate-500">{task.project?.name ?? "—"}</td>
                     <td className="px-2 py-3 text-[11px] text-slate-500">{task.assignee?.name ?? "Unassigned"}</td>
                     <td className="px-2 py-3"><Status tone={tone(task.status)}>{task.status.replaceAll("_", " ")}</Status></td>
