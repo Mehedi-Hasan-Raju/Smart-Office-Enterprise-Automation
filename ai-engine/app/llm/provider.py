@@ -107,7 +107,7 @@ class OpenAICompatibleProvider:
             except httpx.TimeoutException as error:
                 raise ProviderFailure("The AI provider request timed out") from error
             except httpx.HTTPStatusError as error:
-                raise ProviderFailure(f"The AI provider returned HTTP {error.response.status_code}") from error
+                raise ProviderFailure(f"The AI provider returned HTTP {error.response.status_code}: {error.response.text[:300]}") from error
             except httpx.HTTPError as error:
                 raise ProviderFailure("The AI provider is unavailable") from error
             except (ValueError, KeyError, TypeError) as error:
