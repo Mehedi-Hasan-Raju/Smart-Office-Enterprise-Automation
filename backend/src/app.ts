@@ -21,7 +21,7 @@ import aiRoutes from "./modules/ai/ai.routes";
 export const app = express();
 app.disable("x-powered-by");
 app.use(helmet());
-app.use(cors({ origin: env.FRONTEND_URL.split(","), credentials: true }));
+app.use(cors({ origin: env.FRONTEND_URL.split(",").map((origin) => origin.trim().replace(/\/$/, "")).filter(Boolean), credentials: true }));
 app.use(express.json({ limit: "1mb" }));
 app.get("/", (_req, res) => res.json({ name: "SynapseOS API", version: "1.0.0", status: "running" }));
 app.use("/api/v1/health", healthRoutes);

@@ -1,0 +1,69 @@
+# SynapseOS — Render Blueprint (free tier)
+# Deploys the Express backend and the FastAPI AI engine as two web services.
+# The Next.js frontend goes on Vercel (root directory: frontend) and the
+# PostgreSQL database on Neon — see DEPLOYMENT.md for the full order.
+# Values marked sync: false are secrets/URLs you paste in the Render
+# dashboard during blueprint setup; nothing secret lives in this file.
+services:
+  - type: web
+    name: synapseos-api
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: backend
+    # --include=dev: tsc, prisma CLI and tsx (seed) are devDependencies,
+    # and NODE_ENV=production would otherwise skip them.
+    buildCommand: npm install --include=dev && npx prisma generate && npm run build
+    # migrate deploy applies committed migrations; db:seed is idempotent
+    # (upserts roles/permissions/departments and the admin user only if
+    # missing, it never resets the admin password).
+    startCommand: npx prisma migrate deploy && npm run db:seed && npm start
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false # Neon direct (non-pooled) connection string, ?sslmode=require
+      - key: JWT_SECRET
+        generateValue: true
+      - key: FRONTEND_URL
+        sync: false # Vercel URL, e.g. https://synapseos.vercel.app (comma-separate for several)
+      - key: AI_ENGINE_URL
+        sync: false # https://synapseos-ai.onrender.com (the service below)
+      - key: AI_ENGINE_INTERNAL_SECRET
+        sync: false # same random value (>=32 chars) as on synapseos-ai
+      - key: SEED_ADMIN_EMAIL
+        value: admin@synapseos.local
+      - key: SEED_ADMIN_PASSWORD
+        sync: false # required in production; this becomes the first admin login
+
+  - type: web
+    name: synapseos-ai
+    runtime: python
+    plan: free
+    region: singapore
+    rootDir: ai-engine
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: BACKEND_INTERNAL_URL
+        sync: false # https://synapseos-api.onrender.com/api/v1
+      - key: AI_ENGINE_INTERNAL_SECRET
+        sync: false # same random value (>=32 chars) as on synapseos-api
+      # Hosted OpenAI-compatible provider (replaces local Ollama).
+      # Groq free tier defaults below; only the key is secret.
+      # Gemini alternative: OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
+      #                     OPENAI_MODEL=gemini-2.5-flash
+      - key: OPENAI_API_KEY
+        sync: false # Groq API key from console.groq.com
+      - key: OPENAI_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: OPENAI_MODEL
+        value: llama-3.3-70b-versatile
+      - key: AI_REQUEST_TIMEOUT_SECONDS
+        value: "120"
