@@ -69,6 +69,8 @@ class FakeBackendClient:
         if current is None:
             current = {"stepKey": body["stepKey"], "attempts": 0}
             self.run["steps"].append(current)
+        if current.get("status") in {"COMPLETED", "SKIPPED"} and body["status"] != current["status"]:
+            raise BackendFailure(409, "A completed workflow step cannot be changed")
         if body["status"] == "RUNNING":
             current["attempts"] += 1
             self.run["status"] = "RUNNING"
@@ -398,8 +400,13 @@ class ProjectWorkflowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_project_workflow_waits_for_each_role_in_order_before_final_approval(self):
         client = FakeBackendClient()
+        task_milestone_enums = []
 
-        async def mocked_complete(response_model, system_prompt, user_content):
+        async def mocked_complete(response_model, system_prompt, user_content, response_schema=None):
+            if response_model is TaskBreakdown:
+                task_milestone_enums.append(
+                    response_schema["$defs"]["TaskProposal"]["properties"]["milestone_index"]["enum"]
+                )
             return proposal_for(response_model)
 
         with patch("app.workflows.project_creation.provider.complete_structured", new=mocked_complete):
@@ -451,6 +458,7 @@ class ProjectWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["approval"]["requestData"]["workflowStage"], "FINAL_PROJECT_APPROVAL")
         self.assertEqual(result["approval"]["requestData"]["projectProposal"]["name"], "e-commerce website")
         self.assertEqual(len(result["approval"]["requestData"]["taskPlan"]["tasks"]), 1)
+        self.assertEqual(task_milestone_enums, [[0, 1]])
         self.assertEqual(client.assignment_calls, 0)
         self.assertEqual(result["approval"]["status"], "PENDING")
         self.assertEqual(result["output"]["project"]["status"], "PLANNING")
@@ -459,7 +467,7 @@ class ProjectWorkflowTests(unittest.IsolatedAsyncioTestCase):
     async def test_failed_finance_branch_can_retry_without_repeating_hr_or_drafts(self):
         client = FakeBackendClient(fail_finance_once=True)
 
-        async def mocked_complete(response_model, system_prompt, user_content):
+        async def mocked_complete(response_model, system_prompt, user_content, response_schema=None):
             return proposal_for(response_model)
 
         with patch("app.workflows.project_creation.provider.complete_structured", new=mocked_complete):
@@ -492,14 +500,53 @@ class ProjectWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.finance_calls, 2)
         self.assertEqual(len(client.projects_by_key), 1)
         self.assertEqual(len(client.tasks_by_key), 1)
-        self.assertEqual(client.run["status"], "WAITING_APPROVAL")
         self.assertFalse(result.get("branch_failure"))
         self.assertEqual(result["approval"]["requestType"], "RESOURCE_ALLOCATION")
+
+    async def test_retry_skips_completed_drafts_when_dependency_marker_is_missing(self):
+        client = FakeBackendClient()
+
+        async def mocked_complete(response_model, system_prompt, user_content, response_schema=None):
+            return proposal_for(response_model)
+
+        with patch("app.workflows.project_creation.provider.complete_structured", new=mocked_complete):
+            graph = await self._graph(client)
+            await graph.ainvoke({
+                "message": "Create an e-commerce website project. Deadline 15 days. Budget $5,000.",
+                "run_id": client.run["id"],
+            })
+            client.approve_stage("PROJECT_PLAN")
+            state = persisted_project_state(client.run)
+            state.update({
+                "message": "Create an e-commerce website project. Deadline 15 days. Budget $5,000.",
+                "run_id": client.run["id"],
+            })
+            first = await graph.ainvoke(state)
+            self.assertEqual(first["approval"]["requestType"], "RESOURCE_ALLOCATION")
+            original_task_ids = list(client.run["state"]["task_ids"])
+
+            client.run["state"].pop("dependencies_added", None)
+            client.run["status"] = "FAILED"
+            retry_state = persisted_project_state(client.run)
+            retry_state.update({
+                "message": "Create an e-commerce website project. Deadline 15 days. Budget $5,000.",
+                "run_id": client.run["id"],
+            })
+            retried = await graph.ainvoke(retry_state)
+
+        draft_step = next(step for step in client.run["steps"] if step["stepKey"] == "draft_creation")
+        self.assertEqual(retried["approval"]["requestType"], "RESOURCE_ALLOCATION")
+        self.assertEqual(draft_step["status"], "COMPLETED")
+        self.assertEqual(draft_step["attempts"], 1)
+        self.assertEqual(client.run["state"]["task_ids"], original_task_ids)
+        self.assertEqual(len(client.projects_by_key), 1)
+        self.assertEqual(len(client.tasks_by_key), len(original_task_ids))
+        self.assertEqual(client.run["status"], "WAITING_APPROVAL")
 
     async def test_missing_hr_and_finance_read_permissions_do_not_block_project_approval(self):
         client = FakeBackendClient(deny_finance=True, deny_employees=True)
 
-        async def mocked_complete(response_model, system_prompt, user_content):
+        async def mocked_complete(response_model, system_prompt, user_content, response_schema=None):
             return proposal_for(response_model)
 
         with patch("app.workflows.project_creation.provider.complete_structured", new=mocked_complete):

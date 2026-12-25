@@ -308,12 +308,27 @@ def build_project_creation_graph(
             return {}
         attempt = await begin_step("task_decomposition", {"proposal": state["proposal"]})
         agent_run = await create_agent(task_agent, {"proposal": state["proposal"]})
+        milestones = state["proposal"]["milestones"]
+        valid_milestone_indexes = list(range(len(milestones)))
+        response_schema = TaskBreakdown.model_json_schema()
+        response_schema["$defs"]["TaskProposal"]["properties"]["milestone_index"] = {
+            "type": "integer",
+            "enum": valid_milestone_indexes,
+        }
         try:
             plan = await provider.complete_structured(
                 TaskBreakdown,
-                task_agent.system_prompt + " Return tasks mapped to a valid milestone index and earlier or later task dependencies. Do not assign employees.",
+                (
+                    task_agent.system_prompt
+                    + " Map every task to exactly one supplied milestone. milestone_index is zero-based; "
+                    + f"the only valid values are {valid_milestone_indexes}. Do not assign employees."
+                ),
                 json.dumps({
                     "project": state["proposal"],
+                    "milestones_by_index": [
+                        {"milestone_index": index, "title": milestone.get("title", "")}
+                        for index, milestone in enumerate(milestones)
+                    ],
                     "rules": [
                         "Produce clear actionable tasks, no duplicate tasks.",
                         "Every milestone_index must refer to the supplied milestones.",
@@ -321,6 +336,7 @@ def build_project_creation_graph(
                         "Use offsets within the project duration.",
                     ],
                 }, ensure_ascii=True),
+                response_schema=response_schema,
             )
             await ensure_workflow_active(client, run_id)
             for task in plan.tasks:
@@ -439,6 +455,44 @@ def build_project_creation_graph(
             and "tasks:assign" not in user.permissions
         ):
             raise BackendFailure(403, "The task plan requires the tasks:assign permission to save dependencies")
+        if not state.get("dependencies_added"):
+            current = await client.get_run(run_id)
+            prior_draft_step = next(
+                (
+                    step for step in current.get("steps", [])
+                    if isinstance(step, dict) and step.get("stepKey") == "draft_creation"
+                ),
+                None,
+            )
+            prior_draft_output = prior_draft_step.get("output") if isinstance(prior_draft_step, dict) else None
+            if (
+                isinstance(prior_draft_step, dict)
+                and prior_draft_step.get("status") == "COMPLETED"
+                and isinstance(prior_draft_output, dict)
+                and isinstance(state.get("project"), dict)
+                and prior_draft_output.get("projectId") == state["project"].get("id")
+                and prior_draft_output.get("taskIds") == state.get("task_ids")
+                and isinstance(state.get("task_ids"), list)
+                and len(state["task_ids"]) == len(state["task_plan"]["tasks"])
+            ):
+                previous_output = state.get("output")
+                previous_output = previous_output if isinstance(previous_output, dict) else {}
+                return {
+                    "dependencies_added": True,
+                    "output": {
+                        "proposal": state["proposal"],
+                        "task_plan": state["task_plan"],
+                        "hr_analysis": state.get("hr_analysis"),
+                        "finance_analysis": state.get("finance_analysis"),
+                        "analysis_limitations": previous_output.get("analysis_limitations", []),
+                        "project": {
+                            "id": state["project"]["id"],
+                            "code": state.get("project_code", state["project"].get("code")),
+                            "status": state["project"].get("status", "PLANNING"),
+                        },
+                        "task_ids": state["task_ids"],
+                    },
+                }
         if (
             state.get("project")
             and state.get("task_ids")

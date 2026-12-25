@@ -1,6 +1,6 @@
 import json
 import re
-from typing import TypeVar
+from typing import Any, TypeVar
 from urllib.parse import urlparse
 
 import httpx
@@ -64,11 +64,12 @@ class OpenAICompatibleProvider:
         response_model: type[T],
         system_prompt: str,
         user_content: str,
+        response_schema: dict[str, Any] | None = None,
     ) -> T:
         if not settings.openai_api_key:
             raise ProviderNotConfigured("Configure OPENAI_API_KEY to enable AI-generated responses")
 
-        schema = response_model.model_json_schema()
+        schema = response_schema if response_schema is not None else response_model.model_json_schema()
         validation_feedback = ""
         for attempt in range(2):
             messages = [

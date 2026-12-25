@@ -12,6 +12,26 @@ test("assigned developers may submit their task for review", () => {
   ));
 });
 
+test("team leads and project managers may send reviewed tasks to QA or return them for rework", () => {
+  for (const role of ["TEAM_LEAD", "PROJECT_MANAGER"]) {
+    const reviewer = { id: "reviewer-1", roles: [role] };
+    assert.doesNotThrow(() => assertTaskTransition("REVIEW", "QA_PENDING", "developer-1", reviewer));
+    assert.doesNotThrow(() => assertTaskTransition("REVIEW", "IN_PROGRESS", "developer-1", reviewer));
+  }
+});
+
+test("developers cannot send a reviewed task to QA", () => {
+  assert.throws(
+    () => assertTaskTransition(
+      "REVIEW",
+      "QA_PENDING",
+      "developer-1",
+      { id: "developer-1", roles: ["DEVELOPER"] },
+    ),
+    (error: unknown) => error instanceof HttpError && error.statusCode === 403,
+  );
+});
+
 test("developers cannot skip QA and complete a task", () => {
   assert.throws(
     () => assertTaskTransition(

@@ -5,7 +5,7 @@ type WorkflowActor = { id: string; roles: string[] };
 
 const transitions: Partial<Record<TaskStatus, TaskStatus[]>> = {
   ASSIGNED: ["TODO"],
-  IN_PROGRESS: ["ASSIGNED", "BLOCKED", "REJECTED", "BUG_REPORTED", "REOPENED"],
+  IN_PROGRESS: ["ASSIGNED", "BLOCKED", "REVIEW", "REJECTED", "BUG_REPORTED", "REOPENED"],
   BLOCKED: ["IN_PROGRESS"],
   REVIEW: ["IN_PROGRESS"],
   REJECTED: ["REVIEW"],
@@ -39,7 +39,15 @@ export function assertTaskTransition(
   if (next === "ASSIGNED" && !hasRole(...managerRoles)) {
     throw new HttpError(403, "Only a project manager or team lead can assign tasks");
   }
-  if (["IN_PROGRESS", "BLOCKED", "REVIEW", "REOPENED"].includes(next)
+  if (next === "IN_PROGRESS" && current === "REVIEW") {
+    if ((!isAssignee || !hasRole("DEVELOPER"))
+      && !hasRole("TEAM_LEAD", "PROJECT_MANAGER", "ADMIN")) {
+      throw new HttpError(403, "Only the assigned developer or a reviewer can return this task to in progress");
+    }
+  } else if (next === "IN_PROGRESS" && (!isAssignee || !hasRole("DEVELOPER"))) {
+    throw new HttpError(403, "Only the assigned developer can update this task");
+  }
+  if (["BLOCKED", "REVIEW", "REOPENED"].includes(next)
     && (!isAssignee || !hasRole("DEVELOPER"))) {
     throw new HttpError(403, "Only the assigned developer can update this task");
   }

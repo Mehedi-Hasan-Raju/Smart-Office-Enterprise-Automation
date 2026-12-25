@@ -16,7 +16,7 @@ const transitions: Record<string, string[]> = {
   ASSIGNED: ["TODO", "IN_PROGRESS", "CANCELLED"],
   IN_PROGRESS: ["BLOCKED", "REVIEW", "REJECTED", "BUG_REPORTED", "REOPENED", "CANCELLED"],
   BLOCKED: ["IN_PROGRESS", "CANCELLED"],
-  REVIEW: ["IN_PROGRESS", "CANCELLED"],
+  REVIEW: ["IN_PROGRESS", "QA_PENDING", "CANCELLED"],
   REJECTED: ["REVIEW", "CANCELLED"],
   QA_PENDING: ["REVIEW", "CANCELLED"],
   QA_TESTING: ["QA_PENDING", "CANCELLED"],
@@ -30,6 +30,10 @@ const transitions: Record<string, string[]> = {
 function permittedTransition(next: string, task: Task, userId: string | undefined, roles: string[]) {
   const isManager = roles.some((role) => ["CEO", "ADMIN", "PROJECT_MANAGER", "TEAM_LEAD"].includes(role));
   if (next === "ASSIGNED") return isManager;
+  if (next === "IN_PROGRESS" && task.status === "REVIEW") {
+    return (roles.includes("DEVELOPER") && task.assigneeId === userId) ||
+      roles.some((role) => ["TEAM_LEAD", "PROJECT_MANAGER", "ADMIN"].includes(role));
+  }
   if (["IN_PROGRESS", "BLOCKED", "REVIEW", "REOPENED"].includes(next)) {
     return roles.includes("DEVELOPER") && task.assigneeId === userId;
   }
@@ -247,7 +251,7 @@ function TaskDetails({ task, allTasks, onClose, onUpdated }: { task: Task; allTa
         </Form>
         {canTransition && nextStates.length > 0 && <div className="rounded-md border border-[var(--line)] p-3">
           <p className="mb-2 text-[11px] font-semibold text-slate-700">Move task forward</p>
-          <div className="flex flex-wrap gap-2">{nextStates.map((status) => <Button key={status} variant="secondary" disabled={saving} onClick={() => void transition(status)}>{status.replaceAll("_", " ")}</Button>)}</div>
+          <div className="flex flex-wrap gap-2">{nextStates.map((status) => <Button key={status} variant="secondary" disabled={saving} onClick={() => void transition(status)}>{task.status === "REVIEW" && status === "QA_PENDING" ? "Send to QA" : task.status === "REVIEW" && status === "IN_PROGRESS" ? "Reject · Return to In Progress" : status.replaceAll("_", " ")}</Button>)}</div>
           {nextStates.includes("COMPLETED") && <p className="mt-2 text-[10px] leading-5 text-slate-500">Completion requires an approved release request for this task.</p>}
         </div>}
         {canDelete && ["TODO", "ASSIGNED"].includes(task.status) && <Button variant="danger" disabled={saving} onClick={() => void removeTask()}>Delete task</Button>}

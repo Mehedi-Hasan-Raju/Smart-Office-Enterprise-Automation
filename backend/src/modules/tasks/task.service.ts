@@ -487,7 +487,7 @@ export async function assignApprovedWorkflowBatchInTransaction(
 export async function transitionTask(id: string, next: TaskStatus, actor: Actor) {
   const task = await getAccessibleTask(id, actor);
   assertTaskTransition(task.status, next, task.assigneeId, actor);
-  if (next === "IN_PROGRESS") {
+  if (next === "IN_PROGRESS" && task.status !== "REVIEW") {
     const pendingDependencies = await prisma.taskDependency.findMany({
       where: { taskId: id, dependsOnTask: { status: { not: "COMPLETED" } } },
       select: { dependsOnTask: { select: { title: true } } },
