@@ -24,3 +24,13 @@ test("permission-change approvals must identify their target", () => {
     requestType: "PERMISSION_CHANGE",
   }).success, false);
 });
+
+test("project-plan approvals are a supported role-gated request type", () => {
+  assert.equal(createApprovalSchema.safeParse({
+    title: "Project plan review",
+    requestType: "PROJECT_PLAN",
+    relatedEntityType: "WorkflowRun",
+    relatedEntityId: "run-1",
+    requestData: { workflowStage: "PROJECT_PLAN" },
+  }).success, true);
+});

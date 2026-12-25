@@ -7,5 +7,7 @@ const schema = z.object({
   DATABASE_URL: z.string().min(1),
   JWT_SECRET: z.string().min(24),
   FRONTEND_URL: z.string().default("http://localhost:3000"),
+  AI_ENGINE_URL: z.string().url().default("http://localhost:8000"),
+  AI_ENGINE_INTERNAL_SECRET: z.string().min(32).optional(),
 });
 export const env = schema.parse(process.env);

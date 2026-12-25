@@ -8,6 +8,7 @@ type Actor = { id: string; roles: string[] };
 
 const requiredRoles: Record<ApprovalType, string> = {
   PROJECT: "CEO",
+  PROJECT_PLAN: "PROJECT_MANAGER",
   BUDGET: "FINANCE_MANAGER",
   RESOURCE_ALLOCATION: "HR_MANAGER",
   LEAVE: "HR_MANAGER",

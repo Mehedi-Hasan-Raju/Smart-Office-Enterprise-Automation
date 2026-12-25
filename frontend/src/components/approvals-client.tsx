@@ -17,12 +17,13 @@ type Approval = {
   requiredRole: string;
   requestedBy: string;
   createdAt: string;
+  requestData?: Record<string, unknown> | null;
   relatedEntityType?: string | null;
   relatedEntityId?: string | null;
   requester?: { name: string };
 };
 
-const requestTypes = ["GENERAL", "PROJECT", "BUDGET", "RESOURCE_ALLOCATION", "LEAVE", "RECRUITMENT", "TASK_REVIEW", "RELEASE", "PERMISSION_CHANGE"];
+const requestTypes = ["GENERAL", "PROJECT", "PROJECT_PLAN", "BUDGET", "RESOURCE_ALLOCATION", "LEAVE", "RECRUITMENT", "TASK_REVIEW", "RELEASE", "PERMISSION_CHANGE"];
 
 export function ApprovalsClient() {
   const resource = useResource<Approval[]>("/approvals");
@@ -76,7 +77,65 @@ export function ApprovalsClient() {
   }
 
   const columns: Column<Approval>[] = [
-    { label: "Request", render: (row) => <><span className="font-medium text-slate-800">{row.title}</span><span className="mt-1 block text-[10px] text-slate-400">{row.requestType.replaceAll("_", " ")} · {row.requester?.name ?? "Requester"}</span></> },
+    { label: "Request", render: (row) => {
+      const rawAssignments = row.requestData?.assignments;
+      const assignments = Array.isArray(rawAssignments) ? rawAssignments.filter((item): item is Record<string, unknown> => typeof item === "object" && item !== null && !Array.isArray(item)) : [];
+      const rawProposal = row.requestData?.projectProposal;
+      const proposal = typeof rawProposal === "object" && rawProposal !== null && !Array.isArray(rawProposal) ? rawProposal as Record<string, unknown> : null;
+      const milestones = proposal && Array.isArray(proposal.milestones)
+        ? proposal.milestones.filter((item): item is Record<string, unknown> => typeof item === "object" && item !== null && !Array.isArray(item))
+        : [];
+      const rawTaskPlan = row.requestData?.taskPlan;
+      const taskPlan = typeof rawTaskPlan === "object" && rawTaskPlan !== null && !Array.isArray(rawTaskPlan) ? rawTaskPlan as Record<string, unknown> : null;
+      const plannedTasks = taskPlan && Array.isArray(taskPlan.tasks)
+        ? taskPlan.tasks.filter((item): item is Record<string, unknown> => typeof item === "object" && item !== null && !Array.isArray(item))
+        : [];
+      const rawFinanceReview = row.requestData?.financeReview;
+      const financeReview = typeof rawFinanceReview === "object" && rawFinanceReview !== null && !Array.isArray(rawFinanceReview) ? rawFinanceReview as Record<string, unknown> : null;
+      const budget = typeof row.requestData?.amount === "number" ? `$${row.requestData.amount.toLocaleString()} ${String(row.requestData.currency ?? "USD")}` : null;
+      const estimate = typeof row.requestData?.estimatedProjectCost === "number" ? `$${row.requestData.estimatedProjectCost.toLocaleString()}` : null;
+      return <><span className="font-medium text-slate-800">{row.title}</span>
+        <span className="mt-1 block text-[10px] text-slate-400">{row.requestType.replaceAll("_", " ")} · {row.requester?.name ?? "Requester"}</span>
+        {row.description && <span className="mt-1 block max-w-xl text-xs text-slate-600">{row.description}</span>}
+        {proposal && <span className="mt-2 block text-xs text-slate-700">
+          {typeof proposal.description === "string" ? proposal.description : ""}
+          <span className="mt-1 block text-[11px] text-slate-500">
+            {typeof proposal.duration_days === "number" ? `Deadline estimate: ${proposal.duration_days} days` : ""}
+            {typeof proposal.budget === "number" ? ` · Requested: $${proposal.budget.toLocaleString()} USD` : " · Budget unspecified"}
+            {Array.isArray(proposal.tech_stack) ? ` · Stack: ${proposal.tech_stack.filter((item): item is string => typeof item === "string").join(", ")}` : ""}
+          </span>
+          {milestones.length > 0 && <span className="mt-1 block text-[11px] text-slate-500">
+            Milestones: {milestones.map((item) => typeof item.title === "string" ? item.title : "").filter(Boolean).join(" → ")}
+          </span>}
+        </span>}
+        {plannedTasks.length > 0 && <span className="mt-2 block space-y-1">
+          <span className="block text-[11px] font-medium text-slate-600">Task plan</span>
+          {plannedTasks.map((item, index) => <span key={`${String(item.title ?? index)}-${index}`} className="block text-[11px] text-slate-600">
+            {typeof item.title === "string" ? item.title : `Task ${index + 1}`}
+            {typeof item.priority === "string" ? ` · ${item.priority}` : ""}
+            {typeof item.description === "string" ? ` — ${item.description}` : ""}
+          </span>)}
+        </span>}
+        {financeReview && <span className="mt-2 block text-[11px] text-slate-600">
+          Finance review: {typeof financeReview.budget_assessment === "string" ? financeReview.budget_assessment : "No Finance assessment available."}
+          {typeof financeReview.estimated_project_cost === "number" ? ` · Estimate: $${financeReview.estimated_project_cost.toLocaleString()}` : ""}
+        </span>}
+        {row.requestType === "BUDGET" && <span className="mt-1 block text-xs text-slate-700">
+          {budget ? `Requested: ${budget}` : "Requested budget: unspecified"}{estimate ? ` · Finance estimate: ${estimate}` : ""}
+        </span>}
+        {assignments.length > 0 && <span className="mt-2 block space-y-1">
+          {assignments.map((item, index) => {
+            const title = typeof item.taskTitle === "string" ? item.taskTitle : `Task ${index + 1}`;
+            const assignee = typeof item.assigneeName === "string" ? item.assigneeName : "Unknown developer";
+            const skills = Array.isArray(item.matchedSkills) ? item.matchedSkills.filter((skill): skill is string => typeof skill === "string") : [];
+            const workload = typeof item.workloadAtSuggestion === "number" ? item.workloadAtSuggestion : null;
+            return <span key={`${String(item.taskId ?? index)}-${index}`} className="block text-xs text-slate-700">
+              {title} → {assignee}{skills.length > 0 ? ` · skills: ${skills.join(", ")}` : " · no recorded skill match"}{workload !== null ? ` · active tasks: ${workload}` : ""}
+            </span>;
+          })}
+        </span>}
+      </>;
+    } },
     { label: "Status", render: (row) => <StatusPill status={row.status} /> },
     { label: "Required role", render: (row) => row.requiredRole.replaceAll("_", " ") },
     { label: "Created", render: (row) => formatDate(row.createdAt) },

@@ -18,6 +18,7 @@ const roleNames = [
   "FINANCE_MANAGER",
 ];
 const permissionDefinitions: Record<string, string[]> = {
+  "ai:use": roleNames,
   "employees:read": ["CEO", "ADMIN", "HR_MANAGER"],
   "employees:write": ["CEO", "ADMIN", "HR_MANAGER"],
   "projects:read": roleNames,

@@ -30,6 +30,7 @@ const items = [
 ] as const;
 
 const requiredPermissions: Record<string, string[]> = {
+  "/ai": ["ai:use"],
   "/projects": ["projects:read"],
   "/tasks": ["tasks:read"],
   "/team": ["employees:read"],

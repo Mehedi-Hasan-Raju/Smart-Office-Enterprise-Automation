@@ -1,0 +1,1 @@
+ALTER TYPE "ApprovalType" ADD VALUE 'PROJECT_PLAN';

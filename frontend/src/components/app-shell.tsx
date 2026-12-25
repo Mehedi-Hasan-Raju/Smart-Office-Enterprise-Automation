@@ -34,6 +34,7 @@ type Notification = {
 
 const destinations = [
   ["Overview", "/dashboard"],
+  ["AI command center", "/ai"],
   ["Projects", "/projects"],
   ["Tasks", "/tasks"],
   ["People & HR", "/people"],
@@ -46,6 +47,7 @@ const destinations = [
   ["Settings", "/settings"],
 ] as const;
 const destinationPermissions: Record<string, string[]> = {
+  "/ai": ["ai:use"],
   "/projects": ["projects:read"], "/tasks": ["tasks:read"], "/team": ["employees:read"],
   "/people": ["employees:read", "hr:read"], "/quality": ["qa:read"],
   "/finance": ["finance:read", "finance:expense:read", "finance:expense:submit", "finance:payroll:read"],

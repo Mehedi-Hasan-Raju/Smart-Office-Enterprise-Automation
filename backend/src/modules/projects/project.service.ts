@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/database";
 import { HttpError } from "../../shared/http-error";
 import { recordWorkflowEvent } from "../../shared/workflow-events";
@@ -27,7 +27,7 @@ export async function listProjects(actor: Actor) {
 }
 
 export async function createProject(input: CreateProjectInput, actor: Actor) {
-  const { memberIds = [], ...projectData } = input;
+  const { memberIds = [], milestones = [], ...projectData } = input;
   const members = [...new Set([actor.id, ...memberIds])];
   const activeUsers = await prisma.user.count({
     where: { id: { in: members }, status: "ACTIVE" },
@@ -36,30 +36,59 @@ export async function createProject(input: CreateProjectInput, actor: Actor) {
     throw new HttpError(400, "Every project member must be an active user");
   }
 
-  return prisma.$transaction(async (tx) => {
-    const project = await tx.project.create({
-      data: {
-        ...projectData,
-        members: { create: members.map((userId) => ({ userId })) },
-      },
+  if (input.sourceKey) {
+    const existing = await prisma.project.findUnique({
+      where: { sourceKey: input.sourceKey },
+      include: { members: { select: { userId: true } }, milestones: true },
     });
-    const audit = await tx.auditLog.create({
-      data: { actorId: actor.id, action: "PROJECT_CREATED", entityType: "Project", entityId: project.id },
+    if (existing) {
+      if (existing.code !== input.code || existing.name !== input.name || !existing.members.some(({ userId }) => userId === actor.id)) {
+        throw new HttpError(409, "Project idempotency key was already used for a different project");
+      }
+      return existing;
+    }
+  }
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const project = await tx.project.create({
+        data: {
+          ...projectData,
+          members: { create: members.map((userId) => ({ userId })) },
+          ...(milestones.length > 0 ? { milestones: { create: milestones } } : {}),
+        },
+        include: { milestones: true },
+      });
+      const audit = await tx.auditLog.create({
+        data: { actorId: actor.id, action: "PROJECT_CREATED", entityType: "Project", entityId: project.id },
+      });
+      await recordWorkflowEvent(tx, {
+        eventType: "PROJECT_CREATED",
+        idempotencyKey: `audit:${audit.id}`,
+        payload: {
+          userId: actor.id,
+          projectId: project.id,
+          entityType: "Project",
+          entityId: project.id,
+          title: "Project created",
+          notificationBody: `${project.name} was created.`,
+        },
+      });
+      return project;
     });
-    await recordWorkflowEvent(tx, {
-      eventType: "PROJECT_CREATED",
-      idempotencyKey: `audit:${audit.id}`,
-      payload: {
-        userId: actor.id,
-        projectId: project.id,
-        entityType: "Project",
-        entityId: project.id,
-        title: "Project created",
-        notificationBody: `${project.name} was created.`,
-      },
-    });
-    return project;
-  });
+  } catch (error) {
+    if (input.sourceKey && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      const raced = await prisma.project.findUnique({
+        where: { sourceKey: input.sourceKey },
+        include: { members: { select: { userId: true } }, milestones: true },
+      });
+      if (raced && raced.code === input.code && raced.name === input.name && raced.members.some(({ userId }) => userId === actor.id)) {
+        return raced;
+      }
+      if (raced) throw new HttpError(409, "Project idempotency key was already used for a different project");
+    }
+    throw error;
+  }
 }
 
 export async function getProject(id: string, actor: Actor) {
@@ -111,14 +140,34 @@ export async function updateProject(id: string, data: Prisma.ProjectUncheckedUpd
   }
   if (data.status === "COMPLETED") {
     const releaseApproval = await prisma.approvalRequest.findFirst({
-      where: { requestType: "RELEASE", relatedEntityType: "Project", relatedEntityId: id, status: "APPROVED" },
+      where: {
+        requestType: "RELEASE",
+        status: "APPROVED",
+        OR: [
+          { relatedEntityType: "Project", relatedEntityId: id },
+          {
+            relatedEntityType: "WorkflowRun",
+            AND: [
+              { requestData: { path: ["releaseScope"], equals: "PROJECT" } },
+              { requestData: { path: ["projectId"], equals: id } },
+            ],
+          },
+        ],
+      },
       select: { id: true },
     });
     if (!releaseApproval) throw new HttpError(409, "An approved release request is required before completing a project");
   }
   if (data.status === "ACTIVE" && project.status === "PLANNING") {
     const projectApproval = await prisma.approvalRequest.findFirst({
-      where: { requestType: "PROJECT", relatedEntityType: "Project", relatedEntityId: id, status: "APPROVED" },
+      where: {
+        requestType: "PROJECT",
+        status: "APPROVED",
+        OR: [
+          { relatedEntityType: "Project", relatedEntityId: id },
+          { relatedEntityType: "WorkflowRun", requestData: { path: ["projectId"], equals: id } },
+        ],
+      },
       select: { id: true },
     });
     if (!projectApproval) throw new HttpError(409, "An approved project request is required before activating this project");

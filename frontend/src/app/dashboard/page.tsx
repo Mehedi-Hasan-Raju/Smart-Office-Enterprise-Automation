@@ -2,13 +2,29 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Activity, BriefcaseBusiness, CheckCircle2, CircleAlert, Plus, Users, Wallet } from "lucide-react";
+import { Activity, Bot, BriefcaseBusiness, CheckCircle2, CircleAlert, Plus, Users, Wallet } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { Button, DataState, Field, Form, Modal, Notice, TextArea } from "@/components/primitives";
 import { PageHeading, Panel, Status } from "@/components/ui";
 import { apiPost } from "@/lib/api";
 import { useResource } from "@/lib/use-resource";
 import { useSessionUser } from "@/components/workspace-kit";
+
+type AiAgent = { name: string; title: string; description: string };
+type AiAgentCatalog = { agents: AiAgent[] };
+
+const agentPrompts: Record<string, string> = {
+  executive_intelligence: "Give me a daily company report based on available authorized records.",
+  admin_security: "Review recent audit activity for evidence-backed access or security risks.",
+  hr_workforce: "Review workforce skill coverage for resource allocation.",
+  project_planning: "Create a project plan for a new initiative; ask me for missing scope, deadline, and budget.",
+  task_management: "Break down the authorized project scope into milestone-aligned tasks and identify dependencies.",
+  team_coordination: "Review current team workload, task handoffs, and project delivery risks.",
+  developer_assistant: "Help me review my assigned tasks, clarify next steps, and surface blockers.",
+  qa_quality: "Suggest test coverage and evidence-based quality risks for my authorized project tasks.",
+  financial_intelligence: "Review the authorized company budget and identify financial risks from available records.",
+  analytics_intelligence: "Detect project delays and summarize overdue work from authorized records.",
+};
 
 type Overview = {
   projects: number | null;
@@ -57,6 +73,8 @@ function tone(status: string): "blue" | "green" | "amber" | "red" | "gray" {
 export default function Dashboard() {
   const user = useSessionUser();
   const overview = useResource<Overview>("/dashboard/overview");
+  const canUseAi = user?.permissions.includes("ai:use") ?? false;
+  const agents = useResource<AiAgentCatalog>("/ai/agents", canUseAi);
   const canReadProjects = user?.permissions.includes("projects:read") ?? false;
   const canReadTasks = user?.permissions.includes("tasks:read") ?? false;
   const canCreateProjects = user?.permissions.includes("projects:write") ?? false;
@@ -160,6 +178,33 @@ export default function Dashboard() {
           </div>
         </Panel>
       </div>
+      {canUseAi && <div className="mt-5">
+        <Panel title="AI agents for your roles" sub="Choose a role-authorized agent to start its workflow." action={<Link href="/ai" className="text-xs font-medium text-blue-600">Open command center</Link>}>
+          <DataState
+            loading={agents.loading}
+            error={agents.error}
+            empty={!agents.loading && !agents.error && (agents.data?.agents.length ?? 0) === 0}
+            onRetry={agents.reload}
+          >
+            <div className="grid gap-3 md:grid-cols-2">
+              {(agents.data?.agents ?? []).map((agent) => {
+                const prompt = agentPrompts[agent.name] ?? `Help me with this work: ${agent.description}`;
+                const href = `/ai?agent=${encodeURIComponent(agent.name)}&prompt=${encodeURIComponent(prompt)}`;
+                return <article key={agent.name} className="rounded-md border border-slate-100 p-3">
+                  <div className="flex items-start gap-3">
+                    <span className="rounded-md bg-blue-50 p-2 text-blue-600"><Bot size={16} /></span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-slate-800">{agent.title}</p>
+                      <p className="mt-1 text-[11px] leading-5 text-slate-500">{agent.description}</p>
+                      <Link href={href} className="mt-2 inline-block text-[11px] font-medium text-blue-600 hover:text-blue-800">Start workflow →</Link>
+                    </div>
+                  </div>
+                </article>;
+              })}
+            </div>
+          </DataState>
+        </Panel>
+      </div>}
       {canReadTasks && <div className="mt-5">
         <Panel title="Tasks" sub="Recent work in projects visible to your account" action={<Link href="/tasks" className="text-xs font-medium text-blue-600">Open task board</Link>}>
           <DataState loading={tasks.loading} error={tasks.error} empty={!tasks.loading && !tasks.error && (tasks.data?.length ?? 0) === 0} onRetry={tasks.reload}>

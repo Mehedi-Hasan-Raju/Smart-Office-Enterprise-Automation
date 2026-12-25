@@ -5,6 +5,7 @@ export const createApprovalSchema = z.object({
   description: z.string().max(5000).optional(),
   requestType: z.enum([
     "PROJECT",
+    "PROJECT_PLAN",
     "BUDGET",
     "RESOURCE_ALLOCATION",
     "LEAVE",
